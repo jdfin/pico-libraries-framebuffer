@@ -59,6 +59,13 @@ public:
 
     virtual void wait_transport_idle() override;
 
+    virtual int errors() const override
+    {
+        return _errors;
+    }
+
+    virtual void recover() override;
+
 private:
 
     PIO _pio;
@@ -70,6 +77,12 @@ private:
     pio_sm_config _sm_config;
     uint _bits; // 8 or 16: current autopull threshold
     int _freq;
+    volatile int _errors; // waits that timed out (may be counted in an isr)
+
+    // Longest we wait for the state machine to move on, anywhere. The most
+    // it ever legitimately has to do is shift out the few words in its fifo
+    // (microseconds at any sane byte rate), so this is very generous.
+    static constexpr uint32_t io_timeout_us = 20'000;
 
     static constexpr bool cs_assert = false;
     static constexpr bool cs_deassert = true;
@@ -77,6 +90,8 @@ private:
     static constexpr bool dc_command = false;
     static constexpr bool dc_data = true;
 
-    void wait_sm_idle();
+    bool wait_sm_idle();
+    void put(uint32_t word);
+    void timed_out();
     void set_bits(uint bits);
 };

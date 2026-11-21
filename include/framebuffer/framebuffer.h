@@ -169,6 +169,14 @@ public:
         // default does nothing
     }
 
+    // Number of times the driver had to recover from something that
+    // wouldn't complete (a DMA or panel-transport wait that timed out).
+    // Always 0 for a driver that can't hang.
+    virtual int errors() const
+    {
+        return 0;
+    }
+
 protected:
 
     const int _phys_wid;

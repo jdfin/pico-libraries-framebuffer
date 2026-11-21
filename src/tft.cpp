@@ -47,6 +47,7 @@ Tft::Tft(TftIf &io, int rst_pin, int bk_pin, int width, int height, //
     _bk_pin(bk_pin),
     // _dma_ch
     // _dma_cfg
+    _recoveries(0),
     _dma_running(false),
     _dma_pixel(0),
     _pix_buf((Pixel565 *)work),
@@ -192,6 +193,9 @@ void Tft::set_window(uint16_t hor, uint16_t ver, uint16_t wid, uint16_t hgt)
 
 void Tft::pixel(int hor, int ver, const Color c)
 {
+    if (hor < 0 || hor >= width() || ver < 0 || ver >= height())
+        return;
+
     wait_idle();
 
     set_window(hor, ver, 1, 1);
@@ -243,6 +247,48 @@ void Tft::draw_rect(int hor, int ver, int wid, int hgt, const Color c)
 }
 
 
+// Wait while the op queue is full (full_only) or while any dma is pending
+// (!full_only), but never forever: if neither the queue's head nor the dma's
+// remaining transfer count moves for stall_ms, give up and recover().
+void Tft::wait_progress(bool full_only)
+{
+    int last_next = _op_next;
+    uint32_t last_count = dma_channel_hw_addr(_dma_ch)->transfer_count;
+    absolute_time_t deadline = make_timeout_time_ms(stall_ms);
+
+    while (full_only ? ops_full() : busy()) {
+        const int next = _op_next;
+        const uint32_t count = dma_channel_hw_addr(_dma_ch)->transfer_count;
+        if (next != last_next || count != last_count) {
+            last_next = next;
+            last_count = count;
+            deadline = make_timeout_time_ms(stall_ms);
+        } else if (time_reached(deadline)) {
+            recover();
+            return;
+        }
+        tight_loop_contents();
+    }
+}
+
+
+void Tft::recover()
+{
+    // Stop the dma and empty the queue with the dma interrupt unable to run
+    // in between; then the isr can't see a half-reset queue, and a forced
+    // interrupt left over from fill_rect()/write() can't start anything.
+    const uint32_t irq_state = save_and_disable_interrupts();
+    dmax_channel_abort(0, _dma_ch);
+    dmax_irqn_set_channel_unforce(0, _dma_ch);
+    _op_next = _op_free;
+    busy(false);
+    _recoveries = _recoveries + 1;
+    restore_interrupts(irq_state);
+
+    _io.recover();
+}
+
+
 void Tft::dma_handler()
 {
     _io.wait_transport_idle();
@@ -288,6 +334,19 @@ void Tft::dma_handler()
 // 'wid' and 'hgt' are the number of pixels in each direction
 void Tft::fill_rect(int hor, int ver, int wid, int hgt, const Color c)
 {
+    // Clip off the left and top edges too; the op queue holds unsigned
+    // coordinates, so a negative one would wrap to a huge window.
+    if (hor < 0) {
+        wid += hor;
+        hor = 0;
+    }
+    if (ver < 0) {
+        hgt += ver;
+        ver = 0;
+    }
+    if (wid <= 0 || hgt <= 0)
+        return;
+
     int h2 = hor + wid - 1;
     if (h2 >= width())
         h2 = width() - 1;
@@ -305,8 +364,7 @@ void Tft::fill_rect(int hor, int ver, int wid, int hgt, const Color c)
     if (ops_full()) {
         // wait for space
         _ops_stall_cnt++;
-        while (ops_full())
-            tight_loop_contents();
+        wait_progress(true);
     }
 
     Pixel565 p = c; // Pixel565::operator= converts from Color
@@ -366,8 +424,7 @@ void Tft::write(int hor, int ver, const PixelImageHdr *image, HAlign align)
     if (ops_full()) {
         // Wait for space. We want waiting here to be rare. Very rare.
         _ops_stall_cnt++;
-        while (ops_full())
-            tight_loop_contents();
+        wait_progress(true);
     }
 
     const void *pixels = reinterpret_cast<const PixelImage565 *>(image)->pixels;

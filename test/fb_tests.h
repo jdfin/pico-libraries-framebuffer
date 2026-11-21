@@ -82,6 +82,77 @@ namespace ImgUpdate { static void run(Framebuffer &fb); }
 namespace ImgDigits { static void run(Framebuffer &fb); }
 // clang-format on
 
+// Diagnostics for a panel that sometimes goes white and ignores everything
+// until re-initialized. None of these are part of run_all. Each fills the
+// screen over and over, until a key is pressed, with one solid color whose two
+// pixel bytes are chosen on purpose, to find out whether the bytes themselves
+// can upset the panel.
+// (If D/CX ever reads "command" while a pixel byte is on the bus, the
+// controller executes that byte as a command: 0x01 is software reset, 0x10
+// is sleep in, 0x28 is display off - any of which leaves the screen white.)
+// The bp_ones and bp_toggle tests are controls with harmless bytes: if the
+// screen dies on one of those, it isn't about the byte values. Run each test
+// by itself, resetting the board in between; the screen ends up showing the
+// pattern's color unless the panel died.
+static bool stop_requested(); // defined below
+
+static void byte_pattern(Framebuffer &fb, uint16_t word, const char *what)
+{
+    printf("pattern 0x%04x: %s\n", word, what);
+    printf("(press any key to stop)\n");
+    // inverse of Pixel565's conversion: these give back exactly 'word'
+    const Color c(uint8_t((word >> 11) << 3),
+                  uint8_t(((word >> 5) & 0x3f) << 2),
+                  uint8_t((word & 0x1f) << 3));
+    int fills = 0;
+    do {
+        fb.fill_rect(0, 0, fb.width(), fb.height(), c);
+        fills++;
+    } while (!stop_requested());
+    fb.wait_idle();
+    printf("done, %d full-screen fills\n", fills);
+}
+
+static void bp_ones(Framebuffer &fb)
+{
+    byte_pattern(fb, 0xffff, "control: all ones, nothing toggles");
+}
+
+static void bp_toggle(Framebuffer &fb)
+{
+    byte_pattern(fb, 0x55aa, "control: bytes 0x55,0xaa so every data line toggles");
+}
+
+static void bp_harmless(Framebuffer &fb)
+{
+    byte_pattern(fb, 0x1111, "bytes 0x11 (sleep out: harmless if executed)");
+}
+
+static void bp_swreset(Framebuffer &fb)
+{
+    byte_pattern(fb, 0x0101, "bytes 0x01 (software reset if executed)");
+}
+
+static void bp_sleepin(Framebuffer &fb)
+{
+    byte_pattern(fb, 0x1010, "bytes 0x10 (sleep in if executed)");
+}
+
+static void bp_dispoff(Framebuffer &fb)
+{
+    byte_pattern(fb, 0x2828, "bytes 0x28 (display off if executed)");
+}
+
+static void bp_fill3_a(Framebuffer &fb)
+{
+    byte_pattern(fb, 0x1082, "word from fill_rect_3: 0x10 (sleep in) then 0x82");
+}
+
+static void bp_fill3_b(Framebuffer &fb)
+{
+    byte_pattern(fb, 0x4228, "word from fill_rect_3: 0x42 then 0x28 (display off)");
+}
+
 static struct {
     const char *name;
     void (*func)(Framebuffer &);
@@ -129,6 +200,14 @@ static struct {
     {"ImgUpdate", ImgUpdate::run},
     {"ImgDigits", ImgDigits::run},
     {"run_all", run_all, false, true},
+    {"bp_ones", bp_ones, false, true},
+    {"bp_toggle", bp_toggle, false, true},
+    {"bp_harmless", bp_harmless, false, true},
+    {"bp_swreset", bp_swreset, false, true},
+    {"bp_sleepin", bp_sleepin, false, true},
+    {"bp_dispoff", bp_dispoff, false, true},
+    {"bp_fill3_a", bp_fill3_a, false, true},
+    {"bp_fill3_b", bp_fill3_b, false, true},
 };
 static const int num_tests = sizeof(tests) / sizeof(tests[0]);
 
@@ -173,6 +252,23 @@ static void reinit_screen(Framebuffer &fb)
 
     // fill with black
     fb.fill_rect(0, 0, fb.width(), fb.height(), Color::black());
+}
+
+
+// The driver recovers on its own if a DMA or transport wait stops making
+// progress (see Tft::wait_progress()), instead of hanging. That should never
+// happen; if it does, say so, since the screen is probably wrong.
+static void report_errors(Framebuffer &fb)
+{
+    static int reported = 0;
+    fb.wait_idle(); // anything stuck in flight shows up (as an error) here
+    const int errs = fb.errors();
+    if (errs != reported) {
+        printf("*** WARNING: %d driver recoveries (DMA/transport stalled), "
+               "%d new\n",
+               errs, errs - reported);
+        reported = errs;
+    }
 }
 
 
@@ -252,7 +348,7 @@ static void run_all(Framebuffer &fb)
                 reinit_screen(fb);
             all_test_end = make_timeout_time_ms(all_test_ms);
             tests[i].func(fb);
-            fb.wait_idle();
+            report_errors(fb);
             test_sleep_ms(all_delay_ms);
         }
     }
@@ -297,6 +393,7 @@ static void fb_tests_run(Framebuffer &fb)
                     if (!tests[test_num].keep_screen)
                         reinit_screen(fb);
                     tests[test_num].func(fb);
+                    report_errors(fb);
                 }
                 printf("> ");
                 argv.reset();

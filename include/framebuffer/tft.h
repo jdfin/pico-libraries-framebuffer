@@ -83,11 +83,17 @@ public:
                        const Color fg, const Color bg,
                        HAlign align = HAlign::Left) override;
 
-    // Wait for all pending dma operations to complete
+    // Wait for all pending dma operations to complete. Never waits forever:
+    // if the dma stops making progress, see recover().
     virtual void wait_idle() override
     {
-        while (busy())
-            tight_loop_contents();
+        wait_progress(false);
+    }
+
+    // recoveries here plus the transport's own (see TftIf::errors())
+    virtual int errors() const override
+    {
+        return _recoveries + _io.errors();
     }
 
 protected:
@@ -137,6 +143,22 @@ protected:
 
     uint _dma_ch;
     dma_channel_config _dma_cfg;
+
+    // Nothing in the library may wait forever. wait_progress() waits for
+    // either the op queue to have space (full_only) or all dma to finish
+    // (!full_only), but gives up on the wait if the dma makes no progress for
+    // stall_ms - neither the queue's head nor the dma's remaining transfer
+    // count moving - and calls recover(). A single op can take a while (a
+    // full-screen fill at a low bus rate) but its transfer count keeps
+    // moving, so this only trips when something is really stuck.
+    static constexpr uint32_t stall_ms = 500;
+    void wait_progress(bool full_only);
+
+    // Abandon all queued and in-progress dma, drop the queue's contents, and
+    // resynchronize the transport. The screen contents are left however far
+    // things got, but the driver is usable again. Counted in errors().
+    void recover();
+    volatile int _recoveries;
 
     volatile bool _dma_running; // main/isr shared
 

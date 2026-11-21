@@ -63,4 +63,21 @@ public:
     // transports (spi3) still have to flush their own internal shift state
     // after the DMA channel itself is finished.
     virtual void wait_transport_idle() = 0;
+
+    // Number of times a wait inside this transport timed out and the
+    // transport had to be forcibly resynchronized (see recover()). Waits
+    // that can run in interrupt context must never block forever, so an
+    // implementation bounds them and counts the failures here. Default: 0
+    // (this transport doesn't bound its waits).
+    virtual int errors() const
+    {
+        return 0;
+    }
+
+    // Abandon whatever the transport was doing and return it to a known idle
+    // state: nothing queued, nothing shifting, chip select deasserted. Called
+    // after a DMA transfer has been aborted. Default: nothing to do.
+    virtual void recover()
+    {
+    }
 };

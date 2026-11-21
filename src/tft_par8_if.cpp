@@ -5,6 +5,8 @@
 // pico
 #include "hardware/clocks.h"
 #include "hardware/gpio.h"
+#include "pico/stdlib.h"
+#include "pico/time.h"
 
 
 TftPar8If::TftPar8If(PIO pio, int d0_pin, int wr_pin, int rd_pin, int cs_pin,
@@ -20,7 +22,8 @@ TftPar8If::TftPar8If(PIO pio, int d0_pin, int wr_pin, int rd_pin, int cs_pin,
     _offset(0),
     _sm_config(),
     _bits(0),
-    _freq(0)
+    _freq(0),
+    _errors(0)
 {
 }
 
@@ -78,13 +81,65 @@ void TftPar8If::init()
 // Waits until everything pushed has been fully clocked out: fifo empty, and
 // the state machine is back to stalling on the "out" (which comes after the
 // WRX rising edge of the last byte).
-void TftPar8If::wait_sm_idle()
+//
+// This can be called from the DMA interrupt handler, so it must not be able
+// to wait forever: after io_timeout_us it gives up, counts the failure,
+// resynchronizes the state machine (see recover()), and returns false.
+bool TftPar8If::wait_sm_idle()
 {
-    while (!pio_sm_is_tx_fifo_empty(_pio, _sm))
+    const absolute_time_t end = make_timeout_time_us(io_timeout_us);
+    while (!pio_sm_is_tx_fifo_empty(_pio, _sm)) {
+        if (time_reached(end)) {
+            timed_out();
+            return false;
+        }
         tight_loop_contents();
+    }
     _pio->fdebug = 1u << (PIO_FDEBUG_TXSTALL_LSB + _sm);
-    while (!(_pio->fdebug & (1u << (PIO_FDEBUG_TXSTALL_LSB + _sm))))
+    while (!(_pio->fdebug & (1u << (PIO_FDEBUG_TXSTALL_LSB + _sm)))) {
+        if (time_reached(end)) {
+            timed_out();
+            return false;
+        }
         tight_loop_contents();
+    }
+    return true;
+}
+
+
+// Push one word to the state machine, waiting (bounded) for fifo space. On
+// timeout the word is dropped; see wait_sm_idle().
+void TftPar8If::put(uint32_t word)
+{
+    const absolute_time_t end = make_timeout_time_us(io_timeout_us);
+    while (pio_sm_is_tx_fifo_full(_pio, _sm)) {
+        if (time_reached(end)) {
+            timed_out();
+            return;
+        }
+        tight_loop_contents();
+    }
+    pio_sm_put(_pio, _sm, word);
+}
+
+
+void TftPar8If::timed_out()
+{
+    _errors = _errors + 1;
+    recover();
+}
+
+
+// Restart the state machine from a known state (empty fifo, back at the top
+// of the program, current autopull threshold) and deassert chip select.
+// Safe to call at any time, including from interrupt context.
+void TftPar8If::recover()
+{
+    if (_bits != 0) {
+        pio_sm_init(_pio, _sm, _offset, &_sm_config);
+        pio_sm_set_enabled(_pio, _sm, true);
+    }
+    gpio_put(_cs_pin, cs_deassert);
 }
 
 
@@ -108,7 +163,7 @@ void TftPar8If::write_cmd(uint8_t byte)
     set_bits(8);
     gpio_put(_dc_pin, dc_command);
     gpio_put(_cs_pin, cs_assert);
-    pio_sm_put_blocking(_pio, _sm, (uint32_t)byte << 24);
+    put((uint32_t)byte << 24);
     wait_sm_idle();
     gpio_put(_cs_pin, cs_deassert);
 }
@@ -119,7 +174,7 @@ void TftPar8If::write_data(uint8_t byte)
     set_bits(8);
     gpio_put(_dc_pin, dc_data);
     gpio_put(_cs_pin, cs_assert);
-    pio_sm_put_blocking(_pio, _sm, (uint32_t)byte << 24);
+    put((uint32_t)byte << 24);
     wait_sm_idle();
     gpio_put(_cs_pin, cs_deassert);
 }
@@ -130,7 +185,7 @@ void TftPar8If::write_data16(uint16_t value)
     set_bits(16);
     gpio_put(_dc_pin, dc_data);
     gpio_put(_cs_pin, cs_assert);
-    pio_sm_put_blocking(_pio, _sm, (uint32_t)value << 16);
+    put((uint32_t)value << 16);
     wait_sm_idle();
     gpio_put(_cs_pin, cs_deassert);
 }
@@ -142,7 +197,7 @@ void TftPar8If::write_data16_blocking(const uint16_t *buf, int count)
     gpio_put(_dc_pin, dc_data);
     gpio_put(_cs_pin, cs_assert);
     for (int i = 0; i < count; i++)
-        pio_sm_put_blocking(_pio, _sm, (uint32_t)buf[i] << 16);
+        put((uint32_t)buf[i] << 16);
     wait_sm_idle();
     gpio_put(_cs_pin, cs_deassert);
 }
