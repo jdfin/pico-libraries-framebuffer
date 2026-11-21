@@ -169,6 +169,17 @@ public:
         // default does nothing
     }
 
+    // Read 'count' bytes from the controller after sending it command 'cmd'
+    // (first byte is often a dummy; see the controller's datasheet). Returns
+    // false if the driver/transport can't read. Waits for pending drawing.
+    virtual bool read_reg(uint8_t cmd, uint8_t *buf, int count)
+    {
+        (void)cmd;
+        (void)buf;
+        (void)count;
+        return false;
+    }
+
     // Number of times the driver had to recover from something that
     // wouldn't complete (a DMA or panel-transport wait that timed out).
     // Always 0 for a driver that can't hang.

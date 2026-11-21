@@ -123,6 +123,62 @@ void TftPar8If::put(uint32_t word)
 }
 
 
+bool TftPar8If::read_reg(uint8_t cmd, uint8_t *buf, int count)
+{
+    if (_rd_pin < 0)
+        return false;
+
+    wait_sm_idle();
+
+    const uint32_t d_mask = 0xffu << _d0_pin;
+    const uint32_t wr_mask = 1u << _wr_pin;
+
+    // Take the data lines and WRX away from the PIO. The levels the PIO last
+    // drove are what the pads show when handed back, and WRX was high.
+    for (int i = 0; i < 8; i++)
+        gpio_set_function(_d0_pin + i, GPIO_FUNC_SIO);
+    gpio_set_function(_wr_pin, GPIO_FUNC_SIO);
+    gpio_put_masked(d_mask | wr_mask, ((uint32_t)cmd << _d0_pin) | wr_mask);
+    gpio_set_dir_out_masked(d_mask | wr_mask);
+
+    // Write the command: D/CX low, data stable, WRX low then high. These
+    // delays are much longer than the datasheet's minimums (tens of ns) on
+    // purpose; this path is only for diagnostics.
+    gpio_put(_dc_pin, dc_command);
+    gpio_put(_cs_pin, cs_assert);
+    sleep_us(1);
+    gpio_put(_wr_pin, false);
+    sleep_us(1);
+    gpio_put(_wr_pin, true);
+    sleep_us(1);
+
+    // Release the data lines and read: D/CX high, then RDX low, sample while
+    // the controller drives the bus, RDX high.
+    gpio_set_dir_in_masked(d_mask);
+    gpio_put(_dc_pin, dc_data);
+    for (int i = 0; i < count; i++) {
+        gpio_put(_rd_pin, false);
+        sleep_us(1);
+        buf[i] = (uint8_t)((gpio_get_all() & d_mask) >> _d0_pin);
+        gpio_put(_rd_pin, true);
+        sleep_us(1);
+    }
+    gpio_put(_cs_pin, cs_deassert);
+
+    // Give everything back to the PIO and restart it from a known state.
+    // (The PIO's own pin directions were set in init() and are unaffected by
+    // the SIO direction changes above.)
+    for (int i = 0; i < 8; i++)
+        pio_gpio_init(_pio, _d0_pin + i);
+    pio_gpio_init(_pio, _wr_pin);
+    if (_bits != 0) {
+        pio_sm_init(_pio, _sm, _offset, &_sm_config);
+        pio_sm_set_enabled(_pio, _sm, true);
+    }
+    return true;
+}
+
+
 void TftPar8If::timed_out()
 {
     _errors = _errors + 1;

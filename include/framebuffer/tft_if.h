@@ -64,6 +64,19 @@ public:
     // after the DMA channel itself is finished.
     virtual void wait_transport_idle() = 0;
 
+    // Write command 'cmd', then read 'count' bytes back (D/C=data). Any dummy
+    // byte the controller sends first is the first byte returned; the caller
+    // knows its own command. Only for diagnostics, never while a DMA burst is
+    // running. Returns false if this transport can't read (the default), in
+    // which case 'buf' is untouched.
+    virtual bool read_reg(uint8_t cmd, uint8_t *buf, int count)
+    {
+        (void)cmd;
+        (void)buf;
+        (void)count;
+        return false;
+    }
+
     // Number of times a wait inside this transport timed out and the
     // transport had to be forcibly resynchronized (see recover()). Waits
     // that can run in interrupt context must never block forever, so an

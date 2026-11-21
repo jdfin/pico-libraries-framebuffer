@@ -272,6 +272,13 @@ void Tft::wait_progress(bool full_only)
 }
 
 
+bool Tft::read_reg(uint8_t cmd, uint8_t *buf, int count)
+{
+    wait_idle();
+    return _io.read_reg(cmd, buf, count);
+}
+
+
 void Tft::recover()
 {
     // Stop the dma and empty the queue with the dma interrupt unable to run

@@ -90,6 +90,8 @@ public:
         wait_progress(false);
     }
 
+    virtual bool read_reg(uint8_t cmd, uint8_t *buf, int count) override;
+
     // recoveries here plus the transport's own (see TftIf::errors())
     virtual int errors() const override
     {

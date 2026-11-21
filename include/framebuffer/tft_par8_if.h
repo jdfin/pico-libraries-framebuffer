@@ -59,6 +59,12 @@ public:
 
     virtual void wait_transport_idle() override;
 
+    // Needs RDX (rd_pin >= 0). Briefly takes D[7:0] and WRX away from the PIO
+    // and bit-bangs the read, then gives them back; waits for the PIO to be
+    // idle first and ends with it restarted, so don't call it from an
+    // interrupt or while a DMA burst is in flight.
+    virtual bool read_reg(uint8_t cmd, uint8_t *buf, int count) override;
+
     virtual int errors() const override
     {
         return _errors;

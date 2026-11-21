@@ -46,6 +46,7 @@
 // clang-format off
 static void run_all(Framebuffer &fb);
 static void rotations(Framebuffer &fb);
+static void panel_status(Framebuffer &fb);
 static void backlight_0(Framebuffer &fb);
 static void backlight_25(Framebuffer &fb);
 static void backlight_50(Framebuffer &fb);
@@ -82,6 +83,40 @@ namespace ImgUpdate { static void run(Framebuffer &fb); }
 namespace ImgDigits { static void run(Framebuffer &fb); }
 // clang-format on
 
+// Panel health, for controllers (ILI9341/ILI9342C, ST7789, ST7796) that answer
+// DCS "Read Display Power Mode" (0Ah) and a transport that can read (so far
+// only TftPar8If). The command returns a dummy byte, then a status byte:
+//   D4 sleep out (0 = sleep in)    D3 normal mode on    D2 display on
+// A healthy running panel has all three set. A panel that has gone white and
+// ignores drawing is typically in sleep in, or display off, or has been reset.
+static int panel_power_mode(Framebuffer &fb)
+{
+    uint8_t b[2] = {0, 0};
+    if (!fb.read_reg(0x0a, b, 2))
+        return -1; // can't read this panel
+    return b[1];
+}
+
+
+static bool panel_ok(int pm)
+{
+    return pm < 0 || (pm & 0x1c) == 0x1c;
+}
+
+
+static void panel_report(Framebuffer &fb, const char *when)
+{
+    const int pm = panel_power_mode(fb);
+    if (pm < 0) {
+        printf("panel (%s): can't read it\n", when);
+        return;
+    }
+    printf("panel (%s): power mode 0x%02x: sleep %s, display %s%s\n", when, pm,
+           (pm & 0x10) ? "out" : "IN", (pm & 0x04) ? "on" : "OFF",
+           panel_ok(pm) ? "" : "   *** NOT HEALTHY");
+}
+
+
 // Diagnostics for a panel that sometimes goes white and ignores everything
 // until re-initialized. None of these are part of run_all. Each fills the
 // screen over and over, until a key is pressed, with one solid color whose two
@@ -109,8 +144,20 @@ static void byte_pattern(Framebuffer &fb, uint16_t word, const char *what)
         fb.fill_rect(0, 0, fb.width(), fb.height(), c);
         fills++;
     } while (!stop_requested());
+    //panel_report(fb, "right after the key press");
     fb.wait_idle();
     printf("done, %d full-screen fills\n", fills);
+    //panel_report(fb, "queued fills drained");
+    // Keep the bus idle for a few seconds. (The panel_report() calls that used
+    // to be in this loop are commented out on purpose: reading the panel is a
+    // command cycle after the last burst, which might itself be what keeps the
+    // panel from dying. Re-enable them to see its state again.)
+    for (int sec = 1; sec <= 5; sec++) {
+        sleep_ms(1000);
+        //char when[24];
+        //snprintf(when, sizeof(when), "+%d s", sec);
+        //panel_report(fb, when);
+    }
 }
 
 static void bp_ones(Framebuffer &fb)
@@ -200,6 +247,7 @@ static struct {
     {"ImgUpdate", ImgUpdate::run},
     {"ImgDigits", ImgDigits::run},
     {"run_all", run_all, false, true},
+    {"panel_status", panel_status, true, true},
     {"bp_ones", bp_ones, false, true},
     {"bp_toggle", bp_toggle, false, true},
     {"bp_harmless", bp_harmless, false, true},
@@ -269,6 +317,15 @@ static void report_errors(Framebuffer &fb)
                errs, errs - reported);
         reported = errs;
     }
+
+    // Disabled on purpose, same reason as in byte_pattern(): this read is a
+    // command cycle after every test's last burst. Re-enable to have every
+    // test check the panel's power mode.
+    //const int pm = panel_power_mode(fb);
+    //if (!panel_ok(pm))
+    //    printf("*** WARNING: panel is not healthy: power mode 0x%02x "
+    //           "(sleep %s, display %s)\n",
+    //           pm, (pm & 0x10) ? "out" : "IN", (pm & 0x04) ? "on" : "OFF");
 }
 
 
@@ -436,6 +493,23 @@ static void rotations(Framebuffer &fb)
     fb.set_rotation(Framebuffer::Rotation::landscape2);
     mark_origin(fb, "landscape2 (white)", Color::white());
     test_sleep_ms(delay_ms);
+}
+
+
+// Reads the controller's power mode and ID registers, without touching the
+// screen. If the ID bytes look plausible, reading works and the power mode
+// can be believed. (ILI9342C: RDDID 04h gives a dummy and 3 bytes; ID4 D3h
+// gives a dummy then 00 93 42.)
+static void panel_status(Framebuffer &fb)
+{
+    panel_report(fb, "now");
+    uint8_t id[4] = {0, 0, 0, 0};
+    if (fb.read_reg(0x04, id, 4))
+        printf("RDDID  (04h): dummy 0x%02x, 0x%02x 0x%02x 0x%02x\n", id[0],
+               id[1], id[2], id[3]);
+    if (fb.read_reg(0xd3, id, 4))
+        printf("ID4    (D3h): dummy 0x%02x, 0x%02x 0x%02x 0x%02x\n", id[0],
+               id[1], id[2], id[3]);
 }
 
 
