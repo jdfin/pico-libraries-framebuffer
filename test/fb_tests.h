@@ -44,6 +44,7 @@
 
 
 // clang-format off
+static void run_all(Framebuffer &fb);
 static void rotations(Framebuffer &fb);
 static void backlight_0(Framebuffer &fb);
 static void backlight_25(Framebuffer &fb);
@@ -88,13 +89,16 @@ static struct {
     // test (for tests that only change a setting, e.g. the backlight, and
     // so should leave whatever is on the screen alone).
     bool keep_screen = false;
+    // true: run_all() skips this test (it changes a setting that should stay
+    // put, e.g. the backlight, or it is run_all itself).
+    bool skip_all = false;
 } tests[] = {
     {"rotations", rotations},
-    {"backlight_0", backlight_0, true},
-    {"backlight_25", backlight_25, true},
-    {"backlight_50", backlight_50, true},
-    {"backlight_75", backlight_75, true},
-    {"backlight_100", backlight_100, true},
+    {"backlight_0", backlight_0, true, true},
+    {"backlight_25", backlight_25, true, true},
+    {"backlight_50", backlight_50, true, true},
+    {"backlight_75", backlight_75, true, true},
+    {"backlight_100", backlight_100, true, true},
     {"corner_pixels", corner_pixels},
     {"corner_squares", corner_squares},
     {"line_1", line_1},
@@ -124,6 +128,7 @@ static struct {
     {"Screen", Screen::run},
     {"ImgUpdate", ImgUpdate::run},
     {"ImgDigits", ImgDigits::run},
+    {"run_all", run_all, false, true},
 };
 static const int num_tests = sizeof(tests) / sizeof(tests[0]);
 
@@ -168,6 +173,92 @@ static void reinit_screen(Framebuffer &fb)
 
     // fill with black
     fb.fill_rect(0, 0, fb.width(), fb.height(), Color::black());
+}
+
+
+// run_all() support
+//
+// Outside run_all(), a test that runs "until a key is pressed" just polls for
+// a key, and sleeps are plain sleeps. While run_all() is cycling:
+// * those tests also stop after all_test_ms, so the cycle moves on;
+// * a key press (seen by stop_requested() or test_sleep_ms()) means "stop
+//   everything", not just "stop this test": it sets all_abort, after which
+//   test_sleep_ms() returns immediately so the current test finishes quickly
+//   and run_all() returns to the menu.
+static constexpr uint32_t all_test_ms = 10'000; // for tests that never end
+static constexpr uint32_t all_delay_ms = 2'000; // pause between tests
+
+static bool all_mode = false;
+static bool all_abort = false;
+static absolute_time_t all_test_end;
+
+static bool key_pressed()
+{
+    int c = stdio_getchar_timeout_us(0);
+    return 0 <= c && c <= 255;
+}
+
+
+// For tests that would otherwise run until a key is pressed: poll this
+// between iterations and stop when it returns true.
+static bool stop_requested()
+{
+    if (!all_mode)
+        return key_pressed();
+    if (all_abort)
+        return true;
+    if (key_pressed()) {
+        all_abort = true;
+        return true;
+    }
+    return time_reached(all_test_end);
+}
+
+
+// sleep_ms() for the tests' deliberate pauses, which in run_all() mode should
+// cut short on a key press.
+static void test_sleep_ms(uint32_t ms)
+{
+    if (!all_mode) {
+        sleep_ms(ms);
+        return;
+    }
+    const absolute_time_t end = make_timeout_time_ms(ms);
+    while (!all_abort && !time_reached(end)) {
+        if (key_pressed())
+            all_abort = true;
+        else
+            sleep_ms(1);
+    }
+}
+
+
+// Cycle through every test forever (or until a key is pressed), pausing
+// all_delay_ms between tests.
+static void run_all(Framebuffer &fb)
+{
+    printf("(press any key to stop)\n");
+
+    all_mode = true;
+    all_abort = false;
+
+    for (int pass = 1; !all_abort; pass++) {
+        printf("--- pass %d ---\n", pass);
+        for (int i = 0; i < num_tests && !all_abort; i++) {
+            if (tests[i].skip_all)
+                continue;
+            printf("Running \"%s\"\n", tests[i].name);
+            if (!tests[i].keep_screen)
+                reinit_screen(fb);
+            all_test_end = make_timeout_time_ms(all_test_ms);
+            tests[i].func(fb);
+            fb.wait_idle();
+            test_sleep_ms(all_delay_ms);
+        }
+    }
+
+    all_mode = false;
+    printf("\n");
 }
 
 
@@ -235,19 +326,19 @@ static void rotations(Framebuffer &fb)
 
     fb.set_rotation(Framebuffer::Rotation::portrait);
     mark_origin(fb, "portrait (red)", Color::red());
-    sleep_ms(delay_ms);
+    test_sleep_ms(delay_ms);
 
     fb.set_rotation(Framebuffer::Rotation::landscape);
     mark_origin(fb, "landscape (lime)", Color::lime());
-    sleep_ms(delay_ms);
+    test_sleep_ms(delay_ms);
 
     fb.set_rotation(Framebuffer::Rotation::portrait2);
     mark_origin(fb, "portrait2 (lt blue)", Color::light_blue());
-    sleep_ms(delay_ms);
+    test_sleep_ms(delay_ms);
 
     fb.set_rotation(Framebuffer::Rotation::landscape2);
     mark_origin(fb, "landscape2 (white)", Color::white());
-    sleep_ms(delay_ms);
+    test_sleep_ms(delay_ms);
 }
 
 
@@ -510,7 +601,7 @@ static void fill_rect_1(Framebuffer &fb)
 
     for (int c_num = 0; c_num < color_cnt; c_num++) {
         fb.fill_rect(0, 0, fb.width(), fb.height(), colors[c_num]);
-        sleep_ms(100);
+        test_sleep_ms(100);
     }
 }
 
@@ -783,8 +874,7 @@ static void print_string_4(Framebuffer &fb)
         if (v > (fb.height() - font.height()))
             v = 0;
 
-        int c = stdio_getchar_timeout_us(0);
-        if (0 <= c && c <= 255)
+        if (stop_requested())
             break;
     }
 
@@ -961,8 +1051,7 @@ static void run(Framebuffer &fb)
             fb.write(hor, ver, btn_img[btn_num * 2]); // normal
         sleep_ms(100);
 
-        int c = stdio_getchar_timeout_us(0);
-        if (0 <= c && c <= 255)
+        if (stop_requested())
             break;
     }
 
@@ -1065,9 +1154,9 @@ static void run(Framebuffer &fb)
 
     fb.write(hor, ver, (PixelImageHdr *)&l3u);
     for (int i = 0; i < 5; i++) {
-        sleep_ms(1000);
+        test_sleep_ms(1000);
         fb.write(hor, ver, (PixelImageHdr *)&l3d);
-        sleep_ms(500);
+        test_sleep_ms(500);
         fb.write(hor, ver, (PixelImageHdr *)&l3u);
     }
 }
@@ -1336,7 +1425,7 @@ static void run(Framebuffer &fb)
     for (int i = 0; i < 5; i++) {
         for (int j = 0; j < 5; j++) {
             Nav::draw(fb, j);
-            sleep_ms(1000);
+            test_sleep_ms(1000);
         }
     }
     Nav::draw(fb, 0);
@@ -1397,7 +1486,7 @@ static void run(Framebuffer &fb)
 
         fb.write(hor, ver, &img.hdr);
 
-        sleep_ms(1000);
+        test_sleep_ms(1000);
     }
 }
 
@@ -1469,7 +1558,7 @@ static void run(Framebuffer &fb)
         // 'line' includes the start and end points
         fb.line(hor, ver - hgt, hor, ver + hgt + hgt - 1, Color::lime());
         printf("ImgDigits: wrote image for %d in %lu usec\n", nums[i], t1 - t0);
-        sleep_ms(1000);
+        test_sleep_ms(1000);
     }
 }
 
