@@ -84,13 +84,17 @@ namespace ImgDigits { static void run(Framebuffer &fb); }
 static struct {
     const char *name;
     void (*func)(Framebuffer &);
+    // true: don't reset rotation and clear the screen before running this
+    // test (for tests that only change a setting, e.g. the backlight, and
+    // so should leave whatever is on the screen alone).
+    bool keep_screen = false;
 } tests[] = {
     {"rotations", rotations},
-    {"backlight_0", backlight_0},
-    {"backlight_25", backlight_25},
-    {"backlight_50", backlight_50},
-    {"backlight_75", backlight_75},
-    {"backlight_100", backlight_100},
+    {"backlight_0", backlight_0, true},
+    {"backlight_25", backlight_25, true},
+    {"backlight_50", backlight_50, true},
+    {"backlight_75", backlight_75, true},
+    {"backlight_100", backlight_100, true},
     {"corner_pixels", corner_pixels},
     {"corner_squares", corner_squares},
     {"line_1", line_1},
@@ -199,7 +203,8 @@ static void fb_tests_run(Framebuffer &fb)
                 } else {
                     printf("Running \"%s\"\n", tests[test_num].name);
                     printf("\n");
-                    reinit_screen(fb);
+                    if (!tests[test_num].keep_screen)
+                        reinit_screen(fb);
                     tests[test_num].func(fb);
                 }
                 printf("> ");

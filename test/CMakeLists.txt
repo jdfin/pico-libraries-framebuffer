@@ -166,3 +166,45 @@ target_link_libraries(fd24_test PRIVATE
 )
 
 pico_add_extra_outputs(fd24_test)
+
+
+# ili9342c_e26_test (E26RE-RW300-N, ILI9342C, 8-bit parallel)
+
+add_executable(ili9342c_e26_test
+    ili9342c_e26_test.cpp
+)
+
+pico_enable_stdio_uart(ili9342c_e26_test 0)
+pico_enable_stdio_usb(ili9342c_e26_test 1)
+
+target_link_libraries(ili9342c_e26_test PRIVATE
+    pico_rand
+    pico_stdlib
+    pico_stdio_usb
+    hardware_pio
+    framebuffer
+    misc
+)
+
+pico_add_extra_outputs(ili9342c_e26_test)
+
+
+# ili9342c_e23_test (E23GA-CW320-N, ILI9342C, 8-bit parallel)
+
+add_executable(ili9342c_e23_test
+    ili9342c_e23_test.cpp
+)
+
+pico_enable_stdio_uart(ili9342c_e23_test 0)
+pico_enable_stdio_usb(ili9342c_e23_test 1)
+
+target_link_libraries(ili9342c_e23_test PRIVATE
+    pico_rand
+    pico_stdlib
+    pico_stdio_usb
+    hardware_pio
+    framebuffer
+    misc
+)
+
+pico_add_extra_outputs(ili9342c_e23_test)

@@ -5,6 +5,8 @@ target_sources(framebuffer INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/src/tft.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/tft_spi4_if.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/tft_spi3_if.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/tft_par8_if.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/ili9342c.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/ws24.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/ws35.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/hy35.cpp
@@ -28,5 +30,6 @@ target_link_libraries(framebuffer INTERFACE
 )
 
 pico_generate_pio_header(framebuffer ${CMAKE_CURRENT_LIST_DIR}/src/spi3.pio)
+pico_generate_pio_header(framebuffer ${CMAKE_CURRENT_LIST_DIR}/src/par8.pio)
 
 add_subdirectory(test)

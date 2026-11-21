@@ -1,0 +1,57 @@
+
+; "par8" is an 8-bit 8080-style parallel write bus (ILI9341/ILI9342C "8080-I"
+; 8-bit mode, and many other controllers). D[7:0] are eight consecutive GPIOs
+; (the "out" pins) and WRX is the side-set pin. Everything else (CSX, D/CX,
+; RDX) is plain GPIO managed by TftPar8If.
+;
+; Each byte takes three state machine cycles:
+;   1. out pins, 8  WRX high  new data appears on D[7:0] while WRX is high
+;   2. nop          WRX low   WRX falls with data already stable
+;   3. nop          WRX high  WRX rises; the controller latches the data here
+; Data then holds for one more cycle (the next "out") after the rising edge.
+; The "out" is deliberately the instruction that stalls when the fifo is
+; empty, and it has WRX high, so the bus idles with WRX high.
+;
+; Shift direction is left (MSB first) with autopull. In 8-bit mode (threshold
+; 8) one fifo entry is one byte, placed in the top 8 bits. In 16-bit mode
+; (threshold 16) one fifo entry is one big-endian 16-bit pixel: the upper
+; byte goes out first, then the lower byte. That matches the byte order
+; expected from DMA'ing 16-bit pixels to a spi data register, so the same
+; pixel data and DMA setup used for spi works here.
+;
+; Write cycle = 3 sm clocks, so byte rate = sm clock / 3.
+
+.program par8
+
+.side_set 1
+
+.wrap_target
+    out pins, 8     side 1  ; data, WRX high (stalls here when idle)
+    nop             side 0  ; WRX low
+    nop             side 1  ; WRX rising edge: data latched
+.wrap
+
+% c-sdk {
+
+#include "hardware/clocks.h"
+#include "hardware/pio.h"
+
+// Number of state machine cycles per byte. See comment above.
+static const int par8_cycles_per_byte = 3;
+
+// Returns the default config for par8, with pins, shift, and clock set.
+// 'd0_pin' is the first of eight consecutive data pins, 'wr_pin' is WRX.
+// 'byte_hz' is the requested byte rate. The caller is expected to set
+// autopull threshold (8 or 16) itself.
+static inline pio_sm_config par8_get_config(uint offset, int d0_pin, int wr_pin,
+                                            float byte_hz)
+{
+    pio_sm_config c = par8_program_get_default_config(offset);
+    sm_config_set_out_pins(&c, d0_pin, 8);
+    sm_config_set_sideset_pins(&c, wr_pin);
+    float sm_hz = byte_hz * par8_cycles_per_byte;
+    sm_config_set_clkdiv(&c, (float)clock_get_hz(clk_sys) / sm_hz);
+    return c;
+}
+
+%}
