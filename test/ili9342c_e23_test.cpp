@@ -17,7 +17,7 @@
 #include "ili9342c_e23_cfg.h"
 
 // bytes/sec on the bus; ILI9342C allows up to ~15 MHz (66 ns write cycle)
-static constexpr float byte_hz_request = 10'000'000;
+static constexpr float byte_hz_request = 1'000'000;
 
 static constexpr int fb_width = 320;
 static constexpr int fb_height = 240;

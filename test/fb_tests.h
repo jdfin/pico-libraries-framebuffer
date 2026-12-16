@@ -418,13 +418,20 @@ static void run_all(Framebuffer &fb)
 // Entry point called from each board's main() once the display is
 // initialized, rotated, and backlit: prints the test menu and dispatches
 // entered test numbers until reset.
-static void fb_tests_run(Framebuffer &fb)
+//
+// start_run_all: go straight into run_all() before showing the menu (e.g.
+// when running stand-alone with no serial terminal). A key press stops it
+// and drops to the menu as usual.
+static void fb_tests_run(Framebuffer &fb, bool start_run_all = false)
 {
     Argv argv(1); // verbosity == 1 means echo
 
     // Default backlight for the test session; "backlight_NN" tests change
     // it from here, and it sticks at whatever was last set.
     fb.brightness(50);
+
+    if (start_run_all)
+        run_all(fb);
 
     help();
     printf("> ");

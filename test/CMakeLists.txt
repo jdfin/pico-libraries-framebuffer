@@ -208,3 +208,24 @@ target_link_libraries(ili9342c_e23_test PRIVATE
 )
 
 pico_add_extra_outputs(ili9342c_e23_test)
+
+
+# ili9342c_e26_spi3_test (E26RE-RW300-N, ILI9342C, 3-wire 9-bit serial)
+
+add_executable(ili9342c_e26_spi3_test
+    ili9342c_e26_spi3_test.cpp
+)
+
+pico_enable_stdio_uart(ili9342c_e26_spi3_test 0)
+pico_enable_stdio_usb(ili9342c_e26_spi3_test 1)
+
+target_link_libraries(ili9342c_e26_spi3_test PRIVATE
+    pico_rand
+    pico_stdlib
+    pico_stdio_usb
+    hardware_pio
+    framebuffer
+    misc
+)
+
+pico_add_extra_outputs(ili9342c_e26_spi3_test)
