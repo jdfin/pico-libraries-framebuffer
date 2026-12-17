@@ -94,13 +94,6 @@ int main()
 
     reinit_screen(fb); // set rotation, fill background
 
-#if defined(PICO_CALC_V1)
-    // No PWM backlight on this board (see the cfg header): just turn it on.
-    gpio_init(fb_bl_gpio);
-    gpio_set_dir(fb_bl_gpio, GPIO_OUT);
-    gpio_put(fb_bl_gpio, 1);
-#endif
-
     fb_tests_run(fb, !usb_connected);
     return 0;
 }

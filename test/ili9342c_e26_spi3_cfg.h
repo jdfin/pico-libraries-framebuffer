@@ -21,15 +21,17 @@
 
 // pico-calc main board (boards/calc_v1.h): the module is soldered to a
 // connector and strapped for 3-wire serial, so the pins come from the board
-// header. The backlight (GPIO12) drives a CAT4104 enable, but its PWM slice
-// belongs to audio, so there's no PWM brightness here: fb_led_gpio is -1
-// (Tft won't touch it) and the test just drives fb_bl_gpio high.
+// header. The backlight (GPIO12) drives the CAT4104 EN/PWM input, which is
+// dimmed with Tft's hardware PWM (5 kHz, 8 bit): the CAT4104 datasheet gives
+// accurate linear dimming for 100 Hz-5 kHz down to 1% duty. GPIO12 is on PWM
+// slice 6 (channel A), which the calculator's audio also uses (GPIO13), so
+// this is fine for the display test but a real application has to decide who
+// owns the slice (see boards/audio_backlight_pwm_vs_pio.md).
 constexpr int fb_cs_gpio = PIN_DISP_CS;
 constexpr int fb_scl_gpio = PIN_DISP_SCL;
 constexpr int fb_sda_gpio = PIN_DISP_SDA;
 constexpr int fb_rst_gpio = PIN_DISP_RES;
-constexpr int fb_led_gpio = -1;
-constexpr int fb_bl_gpio = PIN_DISP_BL; // plain GPIO, active high
+constexpr int fb_led_gpio = PIN_DISP_BL; // backlight, PWM
 
 #else
 
