@@ -33,6 +33,10 @@ constexpr int fb_sda_gpio = PIN_DISP_SDA;
 constexpr int fb_rst_gpio = PIN_DISP_RES;
 constexpr int fb_led_gpio = PIN_DISP_BL; // backlight, PWM
 
+// The module is mounted upside down on the calculator board, so the tests'
+// default orientation is flipped 180 degrees (see fb_tests.h).
+#define FB_TESTS_INVERT 1
+
 #else
 
 constexpr int fb_cs_gpio = 0;

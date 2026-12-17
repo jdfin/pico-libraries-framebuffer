@@ -293,10 +293,36 @@ static void help()
 }
 
 
+// Set FB_TESTS_INVERT to 1 (in the board's cfg header, before this file is
+// included) when the panel is mounted upside down: the tests' default
+// landscape/portrait orientations then use their 180-degree counterparts.
+#ifndef FB_TESTS_INVERT
+#define FB_TESTS_INVERT 0
+#endif
+
+// Rotation to use for the test's logical "landscape" (or "portrait").
+static Framebuffer::Rotation test_rotation(Framebuffer::Rotation r)
+{
+#if FB_TESTS_INVERT
+    switch (r) {
+        case Framebuffer::Rotation::portrait:
+            return Framebuffer::Rotation::portrait2;
+        case Framebuffer::Rotation::landscape:
+            return Framebuffer::Rotation::landscape2;
+        case Framebuffer::Rotation::portrait2:
+            return Framebuffer::Rotation::portrait;
+        case Framebuffer::Rotation::landscape2:
+            return Framebuffer::Rotation::landscape;
+    }
+#endif
+    return r;
+}
+
+
 static void reinit_screen(Framebuffer &fb)
 {
-    // landscape, connector to the left
-    fb.set_rotation(Framebuffer::Rotation::landscape);
+    // landscape, connector to the left (or the opposite if inverted)
+    fb.set_rotation(test_rotation(Framebuffer::Rotation::landscape));
 
     // fill with black
     fb.fill_rect(0, 0, fb.width(), fb.height(), Color::black());
